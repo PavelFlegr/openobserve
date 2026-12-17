@@ -23,6 +23,7 @@ import { expireSession } from "@/utils/sessionServices";
 import { attemptTokenRefresh, endSession } from "@/services/http";
 import { patchLargeNumbersInJson } from "@/utils/nsFieldsPatch";
 import { isNetworkFailure } from "@/utils/networkFailure";
+import { endedByUnauthorized } from "@/utils/supportSession";
 
 // Create and manage stream workers
 let streamWorker: Worker | null = null;
@@ -296,6 +297,7 @@ const useHttpStreaming = () => {
       // Handle 401: attempt SSO token refresh then retry the request once.
       // This mirrors the axios interceptor in http.ts for non-streaming requests.
       if (!response.ok && response.status === 401) {
+        if (endedByUnauthorized(store.state.zoConfig)) return;
         try {
           const outcome = await attemptTokenRefresh(url);
           response = await fetch(url, fetchOptions);
