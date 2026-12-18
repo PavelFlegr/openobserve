@@ -483,7 +483,8 @@ const associatedFunctions: Ref<string[]> = ref([]);
 const aiAccess = useLockedAffordance("aiAssistant");
 const { open: openUpgradeDialog } = useEnterpriseUpgradeDialog();
 const jsonEditorAiButtonVisible = computed(
-  () => !aiAccess.value.allowed || Boolean(store.state.zoConfig.ai_enabled),
+  () =>
+    aiAccess.value.visible && (!aiAccess.value.allowed || Boolean(store.state.zoConfig.ai_enabled)),
 );
 const isJsonEditorAiHovered = ref(false);
 const jsonEditorAiBtnLogo = computed(() => {

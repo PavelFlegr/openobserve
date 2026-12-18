@@ -1010,7 +1010,10 @@ pub fn basic_routes() -> Router {
     // Auth routes (no authentication required)
     let auth_routes = Router::new()
         .route("/login", post(users::authentication).get(users::get_auth))
-        .route("/presigned-url", get(users::get_presigned_url));
+        .route("/presigned-url", get(users::get_presigned_url))
+        .route("/oidc/config", get(users::oidc::get_oidc_config))
+        .route("/oidc/login", get(users::oidc::oidc_login))
+        .route("/oidc/callback", get(users::oidc::oidc_callback));
     router = router.nest("/auth", auth_routes);
 
     let node_routes = node_routes()

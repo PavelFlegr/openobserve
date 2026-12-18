@@ -242,7 +242,11 @@ export default defineComponent({
 
     // The server refused this user's organizations, so the session ends as an expired one does: the drafts stay for the next login.
     const signout = () => {
-      if (config?.isEnterprise == "true" || config?.isCloud == "true") {
+      if (
+        config?.isEnterprise == "true" ||
+        config?.isCloud == "true" ||
+        store.state.userInfo?.oidc === true
+      ) {
         invalidateLoginData();
       }
       // A reload here could re-run the login callback, so this goes to the login page instead.
@@ -369,9 +373,14 @@ export default defineComponent({
 
           if (
             (this.userInfo !== null &&
-              Object.prototype.hasOwnProperty.call(this.userInfo, "pgdata")) ||
+              (Object.prototype.hasOwnProperty.call(this.userInfo, "pgdata") ||
+                (this.userInfo as any).oidc === true)) ||
             config.isEnterprise === "true"
           ) {
+            if ((this.userInfo as any)?.oidc === true) {
+              useLocalCurrentUser(JSON.stringify(this.userInfo));
+              this.store.dispatch("setCurrentUser", this.userInfo);
+            }
             this.store.dispatch("login", {
               loginState: true,
               userInfo: this.userInfo,

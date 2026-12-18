@@ -14,6 +14,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { ref } from "vue";
+import config from "@/aws-exports";
 
 /**
  * Module-scoped singleton (same pattern as ONavGroup's `openGroupKey`): every
@@ -28,6 +29,7 @@ export function useEnterpriseUpgradeDialog() {
   return {
     isOpen: isEnterpriseUpgradeDialogOpen,
     open: () => {
+      if (config.isEnterprise !== "true" && config.isCloud !== "true") return;
       isEnterpriseUpgradeDialogOpen.value = true;
     },
     close: () => {

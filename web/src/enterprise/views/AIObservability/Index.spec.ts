@@ -81,6 +81,7 @@ async function mountShell() {
 interface RailItem {
   key: string;
   to: unknown;
+  visible?: boolean;
   locked?: boolean;
   lockedMessage?: unknown;
 }
@@ -149,7 +150,7 @@ describe("AIObservabilityShell — OSS builds (isEnterprise and isCloud both fal
     expect(sessions.locked).toBeFalsy();
   });
 
-  it("locks every other item with a message, instead of hiding it", async () => {
+  it("hides every enterprise-only item without an upsell pitch on OSS", async () => {
     const wrapper = await mountShell();
     const items = itemsOf(wrapper);
     const lockedKeys = [
@@ -169,8 +170,9 @@ describe("AIObservabilityShell — OSS builds (isEnterprise and isCloud both fal
     ];
     for (const key of lockedKeys) {
       const item = items.find((i) => i.key === key)!;
-      expect(item.locked, `${key} should be locked on a true OSS build`).toBe(true);
-      expect(item.lockedMessage, `${key} should carry a lockedMessage`).toBeTruthy();
+      expect(item.locked, `${key} should remain gated on a true OSS build`).toBe(true);
+      expect(item.visible, `${key} should be hidden on OSS`).toBe(false);
+      expect(item.lockedMessage, `${key} should not carry an upsell pitch`).toBe("");
     }
   });
 

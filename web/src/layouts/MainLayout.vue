@@ -883,7 +883,8 @@ export default defineComponent({
       // The real page renders locked, so a license lock keeps the entry navigable.
       const licenseLocked = license === "locked";
       const lockedMessage = access.message;
-      const shouldShow = license !== "hidden" && (enabledByRuntimeFlag || locked || licenseLocked);
+      const shouldShow =
+        access.visible && license !== "hidden" && (enabledByRuntimeFlag || locked || licenseLocked);
 
       if (!shouldShow) {
         if (existingIndex !== -1) linksList.value.splice(existingIndex, 1);

@@ -34,7 +34,7 @@ pub use openobserve_core::auth::get_user_email_from_auth_str;
 pub use openobserve_core::authz::{check_permissions, list_objects_for_user};
 use openobserve_core::{
     auth::{
-        AuthExtractor, SESSION_AUTH_MARKER, get_hash, get_user_details,
+        AuthExtractor, OIDC_SESSION_USER_PREFIX, SESSION_AUTH_MARKER, get_hash, get_user_details,
         is_license_path_without_org, org_from_path, routed_path, try_get_hash,
     },
     users,
@@ -1309,6 +1309,102 @@ async fn session_grants_token(session_id: &str, token: &str) -> bool {
     matches!(db::session::get(session_id).await, Ok(stored) if stored == token)
 }
 
+async fn validate_oidc_session_user(
+    req_data: &RequestData,
+    user_id: &str,
+    auth_info: &AuthExtractor,
+    path_prefix: &str,
+) -> Result<AuthValidationResult, AuthError> {
+    let cfg = get_config();
+    if cfg.oidc.enabled && !cfg.oidc.is_email_allowed(user_id) {
+        return Err(AuthError::Unauthorized("Unauthorized Access".to_string()));
+    }
+    let uri_path = req_data.uri.path();
+    let path = routed_path(uri_path.strip_prefix(path_prefix).unwrap_or(uri_path));
+    if ingestion_routes::is_opamp(path) {
+        return Err(AuthError::Unauthorized("Unauthorized Access".to_string()));
+    }
+    let mut path_columns = path.split('/').collect::<Vec<&str>>();
+    if let Some(v) = path_columns.last()
+        && v.is_empty()
+    {
+        path_columns.pop();
+    }
+    let mut user = if path_columns.last().unwrap_or(&"").eq(&"organizations") {
+        db::user::get_db_user(user_id)
+            .await
+            .ok()
+            .and_then(|db_user| {
+                let all_users = db_user.get_all_users();
+                all_users
+                    .iter()
+                    .find(|u| u.org == config::META_ORG_ID)
+                    .cloned()
+                    .or_else(|| all_users.first().cloned())
+            })
+    } else if path.contains('/') {
+        let org_id = org_from_path(&path_columns);
+        if is_root_user(user_id) {
+            users::get_user(Some(DEFAULT_ORG), user_id).await
+        } else {
+            users::get_user(Some(org_id), user_id).await
+        }
+    } else {
+        users::get_user(None, user_id).await
+    };
+    if user.is_none()
+        && is_org_agnostic_path(path)
+        && let Ok(v) = db::user::get_user_record(user_id).await
+    {
+        user = Some(User {
+            email: v.email,
+            first_name: v.first_name,
+            last_name: v.last_name,
+            password: v.password,
+            salt: v.salt,
+            token: String::new(),
+            rum_token: None,
+            role: UserRole::User,
+            org: String::new(),
+            is_external: v.user_type == UserType::External,
+            password_ext: v.password_ext,
+        });
+    }
+    let Some(user) = user else {
+        return Err(AuthError::Unauthorized("Unauthorized Access".to_string()));
+    };
+    if user.role.is_service_account() {
+        return Err(AuthError::Unauthorized("Unauthorized Access".to_string()));
+    }
+    check_and_create_org(user_id, &req_data.method, path).await?;
+    let user_route_allowed = !path.contains("/user")
+        || user.role.eq(&UserRole::Admin)
+        || user.role.eq(&UserRole::Root)
+        || user.email.eq(user_id);
+    if !user_route_allowed {
+        return Err(AuthError::RoleRefused("Not allowed".to_string()));
+    }
+    if auth_info.bypass_check
+        || check_permissions(
+            &user.email,
+            auth_info.clone(),
+            user.role.clone(),
+            user.is_external,
+        )
+        .await
+    {
+        Ok(AuthValidationResult {
+            user_email: user.email,
+            user_role: Some(user.role),
+            is_internal_user: !user.is_external,
+            token_name: None,
+            delegation: None,
+        })
+    } else {
+        Err(AuthError::RoleRefused("Unauthorized Access".to_string()))
+    }
+}
+
 async fn oo_validator_internal(
     req_data: &RequestData,
     auth_info: &AuthExtractor,
@@ -1324,6 +1420,10 @@ async fn oo_validator_internal(
         },
         None => (false, auth_info.auth.clone()),
     };
+
+    if is_from_session && let Some(user_email) = auth_str.strip_prefix(OIDC_SESSION_USER_PREFIX) {
+        return validate_oidc_session_user(req_data, user_email, auth_info, path_prefix).await;
+    }
 
     if let Some(info) = auth_str.strip_prefix("Basic ").map(str::trim) {
         let decoded = match base64::decode(info) {
@@ -3077,7 +3177,7 @@ CN5lTowpVXP2OIiiNTGa75Fj
     fn test_role_refused_sites_are_pinned_with_no_auth_error_after_their_role_check() {
         const GUARDS: [&str; 2] = ["check_permissions(", "path.contains(\"/user\")"];
         for (file, source, sites) in [
-            ("validator.rs", include_str!("validator.rs"), 3),
+            ("validator.rs", include_str!("validator.rs"), 5),
             ("token.rs", include_str!("token.rs"), 1),
             ("delegation.rs", include_str!("delegation.rs"), 1),
         ] {
@@ -3104,5 +3204,79 @@ CN5lTowpVXP2OIiiNTGa75Fj
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn oidc_session_requires_live_session_and_authenticates_external_user() {
+        let org_id = "default";
+        let oidc_email = "oidc-validator-user@flegr.me";
+        let session_id = "session-oidc-validator-test";
+        let session_val = format!("{OIDC_SESSION_USER_PREFIX}{oidc_email}");
+
+        let _ = get_orm_client_rw().await;
+        let _ = infra_db::create_table().await;
+        let _ = infra_table::create_user_tables().await;
+        let _ = organization::check_and_create_org_without_ofga(org_id).await;
+
+        let _ = users::create_new_user(DBUser {
+            email: oidc_email.to_string(),
+            password: String::new(),
+            salt: String::new(),
+            first_name: "Pavel".to_string(),
+            last_name: "Flegr".to_string(),
+            is_external: true,
+            organizations: vec![config::meta::user::UserOrg {
+                role: UserRole::Admin,
+                name: org_id.to_string(),
+                org_name: org_id.to_string(),
+                token: String::new(),
+                rum_token: None,
+            }],
+            password_ext: None,
+        })
+        .await;
+
+        let req_data = RequestData {
+            uri: "/default/streams".parse().unwrap(),
+            method: Method::GET,
+            headers: HeaderMap::new(),
+        };
+
+        let raw_claim = AuthExtractor::bypass(session_val.clone(), String::new());
+        assert!(matches!(
+            oo_validator(&req_data, &raw_claim).await,
+            Err(AuthError::Unauthorized(_))
+        ));
+
+        let forged_session = AuthExtractor::bypass(
+            format!("{SESSION_AUTH_MARKER}nonexistent-session::{session_val}"),
+            String::new(),
+        );
+        assert!(matches!(
+            oo_validator(&req_data, &forged_session).await,
+            Err(AuthError::Unauthorized(_))
+        ));
+
+        USER_SESSIONS.insert(session_id.to_string(), session_val.clone());
+        USER_SESSIONS_EXPIRY.insert(
+            session_id.to_string(),
+            Utc::now().timestamp_micros() + 3_600_000_000,
+        );
+        let live_session = AuthExtractor::bypass(
+            format!("{SESSION_AUTH_MARKER}{session_id}::{session_val}"),
+            String::new(),
+        );
+        let validated = oo_validator(&req_data, &live_session)
+            .await
+            .expect("live OIDC session authenticates");
+        assert_eq!(validated.user_email, oidc_email);
+        assert!(!validated.is_internal_user);
+
+        USER_SESSIONS.remove(session_id);
+        USER_SESSIONS_EXPIRY.remove(session_id);
+        assert!(matches!(
+            oo_validator(&req_data, &live_session).await,
+            Err(AuthError::Unauthorized(_))
+        ));
     }
 }

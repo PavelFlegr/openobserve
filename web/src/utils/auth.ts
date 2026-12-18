@@ -28,7 +28,8 @@ export const getUserInfo = (loginString: string) => {
           try {
             const payload = JSON.parse(b64DecodeUnicode(parts[1]) || "");
             if (!payload || typeof payload !== "object") return null;
-            payload["family_name"] = payload["name"] || "";
+            payload["family_name"] =
+              payload["family_name"] ?? (payload["given_name"] ? "" : payload["name"] || "");
             payload["given_name"] = payload["given_name"] || "";
             const encodedSessionData: any = b64EncodeStandard(JSON.stringify(payload));
             useLocalUserInfo(encodedSessionData);

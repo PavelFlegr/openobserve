@@ -241,7 +241,9 @@ describe("IdentityAccessManagement.vue Component", () => {
       w.unmount();
     });
 
-    it("should lock (not hide) groups and roles when rbac_enabled is false", async () => {
+    it("should lock (not hide) groups and roles when enterprise and rbac_enabled is false", async () => {
+      vi.spyOn(config, "isEnterprise", "get").mockReturnValue("true");
+      vi.spyOn(config, "isCloud", "get").mockReturnValue("false");
       store.state.zoConfig.rbac_enabled = false;
 
       const w = mount(IdentityAccessManagement, {
@@ -253,7 +255,7 @@ describe("IdentityAccessManagement.vue Component", () => {
       });
       await flushPromises();
 
-      // Present but locked — not hidden — so the feature stays discoverable.
+      // Present but locked — not hidden — so an enterprise admin sees RBAC can be enabled.
       const items = visibleItems(w.vm.sectionGroups);
       const groups = items.find((i: any) => i.key === "groups");
       const roles = items.find((i: any) => i.key === "roles");
@@ -640,7 +642,7 @@ describe("IdentityAccessManagement.vue Component", () => {
         w.unmount();
       });
 
-      it("should show groups/roles locked, not hidden, in open source (non-enterprise)", async () => {
+      it("should hide groups/roles in open source (non-enterprise)", async () => {
         vi.spyOn(config, "isEnterprise", "get").mockReturnValue("false");
         vi.spyOn(config, "isCloud", "get").mockReturnValue("false");
         store.state.zoConfig.rbac_enabled = true;
@@ -654,13 +656,9 @@ describe("IdentityAccessManagement.vue Component", () => {
         });
         await flushPromises();
 
-        // Present (discoverable) but locked — OSS can't unlock RBAC regardless
-        // of the backend's rbac_enabled flag.
         const items = visibleItems(w.vm.sectionGroups);
-        const groups = items.find((i: any) => i.key === "groups");
-        const roles = items.find((i: any) => i.key === "roles");
-        expect(groups?.locked).toBe(true);
-        expect(roles?.locked).toBe(true);
+        expect(items.some((i: any) => i.key === "groups")).toBe(false);
+        expect(items.some((i: any) => i.key === "roles")).toBe(false);
         w.unmount();
       });
 

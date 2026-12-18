@@ -50,12 +50,13 @@ describe("enterpriseFeatures", () => {
   });
 
   describe("checkFeatureAccess — isEnterprise-only keys", () => {
-    it("locks an enterprise-only feature in OSS, with a message naming it", () => {
+    it("hides an enterprise-only feature in OSS without an upsell message", () => {
       const ctx = buildFeatureGateContext();
       const result = checkFeatureAccess("cipherKeys", ctx);
       expect(result.allowed).toBe(false);
-      expect(result.message).toMatch(/Cipher Keys/);
-      expect(result.message).toMatch(/Enterprise/);
+      expect(result.visible).toBe(false);
+      expect(result.message).toBe("");
+      expect(result.ctaRelevant).toBe(false);
     });
 
     it("unlocks an enterprise-only feature in a self-hosted enterprise build", () => {
@@ -86,11 +87,11 @@ describe("enterpriseFeatures", () => {
       },
     );
 
-    it("stays visible-but-locked on OSS (not hidden) — only pure Cloud hides it", () => {
+    it("hides enterprise-only features on OSS without an upsell pitch", () => {
       const result = checkFeatureAccess("cipherKeys", buildFeatureGateContext());
       expect(result.allowed).toBe(false);
-      expect(result.visible).toBe(true);
-      expect(result.message).not.toBe("");
+      expect(result.visible).toBe(false);
+      expect(result.message).toBe("");
     });
 
     it("is visible (not hidden) on an enterprise+cloud hybrid build", () => {
@@ -117,15 +118,13 @@ describe("enterpriseFeatures", () => {
       expect(checkFeatureAccess("workflows", buildFeatureGateContext()).allowed).toBe(true);
     });
 
-    // Cloud DOES offer these (the predicate includes isCloud), so locked
-    // never implies "pure cloud with nothing to offer" here — always
-    // visible, unlike the isEnterprise-only batch above.
     it.each(["incidents", "workflows", "oncall", "rbac"] as const)(
-      "stays visible when locked in OSS (%s)",
+      "hides locked features in OSS (%s)",
       (key) => {
         const result = checkFeatureAccess(key, buildFeatureGateContext({ rbac_enabled: true }));
         expect(result.allowed).toBe(false);
-        expect(result.visible).toBe(true);
+        expect(result.visible).toBe(false);
+        expect(result.message).toBe("");
       },
     );
   });
@@ -163,10 +162,11 @@ describe("enterpriseFeatures", () => {
       expect(result.ctaRelevant).toBe(false);
     });
 
-    it("keeps the upgrade CTA relevant when OSS is the reason rbac is locked", () => {
+    it("hides rbac and suppresses the upgrade CTA on OSS", () => {
       const result = checkFeatureAccess("rbac", buildFeatureGateContext({ rbac_enabled: true }));
       expect(result.allowed).toBe(false);
-      expect(result.ctaRelevant).toBe(true);
+      expect(result.visible).toBe(false);
+      expect(result.ctaRelevant).toBe(false);
     });
   });
 

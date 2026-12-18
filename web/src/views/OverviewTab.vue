@@ -130,7 +130,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     <!-- Locked: no license to unlock Incidents, shown instead of omitted so
          the capability is discoverable from a build that can't enable it. -->
     <section
-      v-else-if="!incidentsAccess.allowed || incidentsLicenseLocked"
+      v-else-if="incidentsAccess.visible && (!incidentsAccess.allowed || incidentsLicenseLocked)"
       class="mb-5"
       data-test="overview-incidents-locked"
     >
@@ -347,7 +347,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     <!-- Locked: Services shares the Incidents license gate, and its data comes from traces,
          so a license without traces locks it too. -->
     <section
-      v-else-if="!incidentsAccess.allowed || tracesLock.locked.value"
+      v-else-if="incidentsAccess.visible && (!incidentsAccess.allowed || tracesLock.locked.value)"
       class="mb-5"
       data-test="overview-services-locked"
     >

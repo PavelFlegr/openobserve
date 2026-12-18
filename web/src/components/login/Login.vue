@@ -117,7 +117,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 :src="getImageURL('images/common/sso.svg')"
                 alt=""
               />
-              <span class="text-center"> {{ t("login.loginWithSso") }}</span>
+              <span class="text-center">{{ ssoButtonLabel }}</span>
             </div>
           </OButton>
         </div>
@@ -273,6 +273,7 @@ export default defineComponent({
     const email = ref("");
     const selectedOrg = ref({});
     const autoRedirectDexLogin = ref(false);
+    const oidcEnabled = ref(false);
     let orgOptions = ref([{ label: Number, value: String }]);
     useReo();
 
@@ -294,7 +295,7 @@ export default defineComponent({
     // scope, which would silently disable validation).
     const loginSchema = makeLoginSchema(t);
 
-    onBeforeMount(() => {
+    onBeforeMount(async () => {
       if (config.isCloud == "true" && router.currentRoute.value.path != "/cb") {
         autoRedirectDexLogin.value = true;
         loginWithSSo();
@@ -303,15 +304,56 @@ export default defineComponent({
       if (router.currentRoute.value.query.login_as_internal_user === "true") {
         loginAsInternalUser.value = true;
       }
+
+      if (
+        config.isEnterprise !== "true" &&
+        config.isCloud !== "true" &&
+        typeof authService.get_oidc_config === "function"
+      ) {
+        try {
+          const oidcCfg = await authService.get_oidc_config();
+          oidcEnabled.value = Boolean(oidcCfg?.enabled);
+          if (
+            oidcEnabled.value &&
+            oidcCfg?.auto_redirect &&
+            !loginAsInternalUser.value &&
+            router.currentRoute.value.path !== "/cb"
+          ) {
+            autoRedirectDexLogin.value = true;
+            loginWithOidc();
+          }
+        } catch {
+          oidcEnabled.value = false;
+        }
+      }
+    });
+
+    const showDexSSO = computed(() => {
+      return Boolean(store.state.zoConfig.sso_enabled && config.isEnterprise === "true");
     });
 
     const showSSO = computed(() => {
-      return store.state.zoConfig.sso_enabled && config.isEnterprise === "true";
+      return showDexSSO.value || oidcEnabled.value;
+    });
+
+    const ssoButtonLabel = computed(() => {
+      return oidcEnabled.value && !showDexSSO.value
+        ? raw("Sign in with SSO (OIDC)")
+        : t("login.loginWithSso");
     });
 
     const showInternalLogin = computed(() => {
       return store.state.zoConfig.native_login_enabled;
     });
+
+    const oidcLoginUrl = (): string => {
+      const apiBase = String(store.state.API_ENDPOINT ?? "").replace(/\/+$/, "");
+      return `${apiBase}/auth/oidc/login`;
+    };
+
+    const loginWithOidc = () => {
+      window.location.href = oidcLoginUrl();
+    };
 
     // Dex opens on its Create account tab when the request carries screen_hint=signup.
     const withSignupHint = (url: string): string => {
@@ -330,6 +372,10 @@ export default defineComponent({
     };
 
     const loginWithSSo = async () => {
+      if (oidcEnabled.value && !showDexSSO.value) {
+        loginWithOidc();
+        return;
+      }
       try {
         const res = await authService.get_dex_login();
         if (res) window.location.href = withSignupHint(res);
@@ -539,8 +585,11 @@ export default defineComponent({
       loginError,
       toggleInternalLogin,
       showSSO,
+      ssoButtonLabel,
+      oidcEnabled,
       showInternalLogin,
       loginWithSSo,
+      loginWithOidc,
       withSignupHint,
       config,
       autoRedirectDexLogin,

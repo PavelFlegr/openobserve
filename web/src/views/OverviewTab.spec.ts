@@ -676,20 +676,14 @@ describe("OverviewTab", () => {
     const INCIDENTS_LOCKED = '[data-test="overview-incidents-locked"]';
     const SERVICES_LOCKED = '[data-test="overview-services-locked"]';
 
-    it("should show a locked placeholder for Incidents and Services instead of hiding them", async () => {
+    it("should hide locked placeholders for Incidents and Services on OSS builds", async () => {
       wrapper = mountOverviewTab();
       await flushPromises();
 
       expect(wrapper.find(INCIDENTS).exists()).toBe(false);
       expect(wrapper.find(SERVICES).exists()).toBe(false);
-      expect(wrapper.find(INCIDENTS_LOCKED).exists()).toBe(true);
-      expect(wrapper.find(SERVICES_LOCKED).exists()).toBe(true);
-      expect(wrapper.find(INCIDENTS_LOCKED).text()).toContain(
-        i18n.global.t("enterpriseFeature.pitch.incidents"),
-      );
-      expect(wrapper.find(SERVICES_LOCKED).text()).toContain(
-        i18n.global.t("enterpriseFeature.pitch.incidents"),
-      );
+      expect(wrapper.find(INCIDENTS_LOCKED).exists()).toBe(false);
+      expect(wrapper.find(SERVICES_LOCKED).exists()).toBe(false);
     });
 
     it("should never fetch incidents/services data when the feature is locked", async () => {

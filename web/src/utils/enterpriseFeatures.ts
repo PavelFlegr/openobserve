@@ -350,6 +350,9 @@ export function checkFeatureAccess(key: FeatureKey, context: FeatureGateContext)
   const gate = FEATURE_GATES[key];
   const allowed = gate.predicate(context);
   if (allowed) return { allowed: true, visible: true, message: raw(""), ctaRelevant: true };
+  if (!context.isEnterprise && !context.isCloud) {
+    return { allowed: false, visible: false, message: raw(""), ctaRelevant: false };
+  }
   const pureCloud = context.isCloud && !context.isEnterprise;
   if (gate.cloudOffers === false && pureCloud) {
     return { allowed: false, visible: false, message: raw(""), ctaRelevant: true };

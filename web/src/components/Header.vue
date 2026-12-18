@@ -192,28 +192,16 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
         <OPageHeaderStatus fallback />
         <!-- EDITION BADGE / UPGRADE BUTTON -->
-        <!-- Enterprise/Cloud: ghost-muted badge (informational, opens about dialog) -->
-        <!-- Open Source: primary CTA to drive upgrades -->
         <OButton
-          :variant="
-            config.isEnterprise === 'true' || config.isCloud === 'true'
-              ? 'outline-primary'
-              : 'primary'
-          "
+          v-if="config.isEnterprise === 'true' || config.isCloud === 'true'"
+          variant="outline-primary"
           size="xs"
           class="max-md:hidden"
           data-test="upgrade-to-enterprise-btn"
           @click="openEnterpriseDialog"
         >
           <template #icon-left>
-            <OIcon
-              :name="
-                config.isEnterprise === 'true' || config.isCloud === 'true'
-                  ? 'verified'
-                  : 'card-giftcard'
-              "
-              size="sm"
-            />
+            <OIcon name="verified" size="sm" />
           </template>
           {{ enterpriseButtonText }}
         </OButton>
@@ -740,7 +728,8 @@ export default defineComponent({
       ),
     );
     const aiButtonVisible = computed(
-      () => !aiAccess.value.allowed || aiAssistantState.value === "enabled",
+      () =>
+        aiAccess.value.visible && (!aiAccess.value.allowed || aiAssistantState.value === "enabled"),
     );
     const aiSlotPending = computed(
       () => aiAccess.value.allowed && !props.store.state.zoConfig?.version,

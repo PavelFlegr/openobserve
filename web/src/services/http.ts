@@ -51,7 +51,8 @@ export const attemptTokenRefresh = (requestUrl: string = ""): Promise<void> => {
   if (
     requestUrl.includes("/config/dex_login") ||
     requestUrl.includes("/config/dex_refresh") ||
-    requestUrl.includes("/auth/login")
+    requestUrl.includes("/auth/login") ||
+    requestUrl.includes("/auth/oidc/")
   ) {
     return Promise.reject(new Error("Cannot refresh: auth endpoint"));
   }

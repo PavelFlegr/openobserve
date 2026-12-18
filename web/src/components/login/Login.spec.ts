@@ -31,6 +31,7 @@ vi.mock("@/services/auth", () => ({
   default: {
     sign_in_user: vi.fn(),
     get_dex_login: vi.fn(),
+    get_oidc_config: vi.fn().mockResolvedValue({ enabled: false, auto_redirect: false }),
   },
 }));
 
@@ -826,6 +827,52 @@ describe("Login", () => {
           password: "password123",
         }),
       );
+    });
+  });
+
+  describe("OSS OIDC login", () => {
+    it("renders Sign in with SSO (OIDC) button on OSS when OIDC is enabled and navigates to /auth/oidc/login", async () => {
+      const authService = await import("@/services/auth");
+      const awsConfig = (await import("@/aws-exports")).default;
+      awsConfig.isEnterprise = "false";
+      awsConfig.isCloud = "false";
+      (authService.default.get_oidc_config as any).mockResolvedValueOnce({
+        enabled: true,
+        auto_redirect: false,
+      });
+      const origLocation = window.location;
+      Object.defineProperty(window, "location", {
+        value: { ...origLocation, href: "http://localhost:5080/web/login" },
+        writable: true,
+      });
+
+      const ossStore = createStore({
+        state: {
+          API_ENDPOINT: "https://obs.flegr.me",
+          zoConfig: {
+            sso_enabled: false,
+            native_login_enabled: true,
+            rum: { enabled: false },
+          },
+          userInfo: { email: "" },
+        },
+      });
+
+      try {
+        wrapper = mount(Login, {
+          global: { plugins: [i18n, ossStore, router] },
+        });
+        await flushPromises();
+
+        const btn = wrapper.find('[data-test="sso-login-btn"]');
+        expect(btn.exists()).toBe(true);
+        expect(btn.text()).toContain("Sign in with SSO (OIDC)");
+        await btn.trigger("click");
+        expect(window.location.href).toBe("https://obs.flegr.me/auth/oidc/login");
+      } finally {
+        awsConfig.isEnterprise = "true";
+        Object.defineProperty(window, "location", { value: origLocation, writable: true });
+      }
     });
   });
 });

@@ -49,7 +49,11 @@ export const GATE_PREDICATES: Record<string, (c: NavGateContext) => boolean> = {
   // O2_ONCALL_ENABLED). `!== false`, matching oncallRouteGuard, so the flyout
   // does not blink out while /config is still in flight on a cold load.
   // A locked license also reports the flag false, yet the entries stay to show the lock.
-  oncall: (c) => c.oncallEnabled || featureState(c.features, "oncall") === "locked",
+  oncall: (c) =>
+    (c.isEnterprise || c.isCloud) &&
+    (c.oncallEnabled || featureState(c.features, "oncall") === "locked"),
+  incidents: (c) => c.isEnterprise || c.isCloud,
+  workflows: (c) => c.isEnterprise || c.isCloud,
   // The runtime flag is the whole gate for the MENU ENTRY, which is not
   // enterprise-only. Three of Database Monitoring's seven tabs (deadlocks,
   // blocked queries, table health) ARE enterprise-only, but they are gated

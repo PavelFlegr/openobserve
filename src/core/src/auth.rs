@@ -53,6 +53,7 @@ pub const V2_ORG_MODULES: [&str; 9] = [
     "fleets",
 ];
 pub const SESSION_AUTH_MARKER: &str = "Session::";
+pub const OIDC_SESSION_USER_PREFIX: &str = "OidcUser::";
 const PASSWORD_HASH_CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(10_000).unwrap();
 
 // Every login attempt inserts, so it must stay bounded, and it must never key by the plaintext.
@@ -516,8 +517,18 @@ where
             let auth_tokens: AuthTokens =
                 json::from_str(std::str::from_utf8(&val).unwrap_or_default()).unwrap_or_default();
             let access_token = auth_tokens.access_token;
-            if access_token.starts_with("Basic") || access_token.starts_with("Bearer") {
-                access_token
+            if access_token.is_empty() {
+                String::new()
+            } else if access_token.starts_with("Basic") || access_token.starts_with("Bearer") {
+                reject_forged_session_marker(access_token)
+            } else if let Some(session_key) = access_token.strip_prefix("session ") {
+                match crate::db::session::get(session_key).await {
+                    Ok(token) => format!("{SESSION_AUTH_MARKER}{session_key}::{token}"),
+                    Err(e) => {
+                        log::debug!("Failed to resolve session '{session_key}': {e}");
+                        String::new()
+                    }
+                }
             } else {
                 format!("Bearer {access_token}")
             }

@@ -458,7 +458,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         </div>
 
         <!-- ── Feature Comparison ──────────────────────────────────── -->
-        <div v-if="config.isCloud === 'false'" class="bg-card-glass-bg rounded-default mb-5 p-4">
+        <div
+          v-if="config.isEnterprise === 'true' && config.isCloud === 'false'"
+          class="bg-card-glass-bg rounded-default mb-5 p-4"
+        >
           <FeatureComparisonTable />
         </div>
       </div>

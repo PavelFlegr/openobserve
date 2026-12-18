@@ -657,13 +657,12 @@ pub async fn zo_config(
     #[cfg(not(feature = "enterprise"))]
     let featuremap: HashMap<Feature, FeatureState> = [
         Feature::AiAssistant,
-        Feature::AiObservability,
         Feature::Incidents,
         Feature::Oncall,
         Feature::Workflows,
     ]
     .into_iter()
-    .map(|variant| (variant, FeatureState::Locked))
+    .map(|variant| (variant, FeatureState::Hidden))
     .collect();
     #[cfg(feature = "enterprise")]
     let feature_names: HashMap<String, String> = runtime_definition()
@@ -1846,6 +1845,16 @@ pub async fn logout(
         prepare_empty_cookie("auth_tokens", &AuthTokens::default(), &conf, max_age_secs);
     let auth_ext_cookie =
         prepare_empty_cookie("auth_ext", &AuthTokensExt::default(), &conf, max_age_secs);
+    let mut refresh_cookie = Cookie::new("refresh_token", "");
+    refresh_cookie.set_max_age(time::Duration::ZERO);
+    refresh_cookie.set_http_only(true);
+    refresh_cookie.set_secure(conf.auth.cookie_secure_only);
+    refresh_cookie.set_path("/");
+    if conf.auth.cookie_same_site_lax {
+        refresh_cookie.set_same_site(SameSite::Lax);
+    } else {
+        refresh_cookie.set_same_site(SameSite::None);
+    }
 
     #[cfg(feature = "enterprise")]
     if let Some(user_email) = user_email {
@@ -1875,6 +1884,7 @@ pub async fn logout(
         .header(header::LOCATION, "/")
         .header(header::SET_COOKIE, auth_cookie.to_string())
         .header(header::SET_COOKIE, auth_ext_cookie.to_string())
+        .header(header::SET_COOKIE, refresh_cookie.to_string())
         .body(Body::empty())
         .unwrap()
 }

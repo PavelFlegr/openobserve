@@ -129,6 +129,7 @@ const sectionItems = computed<(SectionHubItem & { group: string })[]>(() => {
       )
     : AI_OBSERVABILITY_SECTIONS;
   return sections.map((section) => {
+    let visible: boolean | undefined;
     let locked: boolean | undefined;
     let lockedMessage: I18nText | undefined;
     if (section.featureKey) {
@@ -137,6 +138,7 @@ const sectionItems = computed<(SectionHubItem & { group: string })[]>(() => {
         access = checkFeatureAccess(section.featureKey, featureGateCtx);
         accessByFeatureKey.set(section.featureKey, access);
       }
+      visible = access.visible;
       locked = !access.allowed;
       lockedMessage = access.message;
     }
@@ -150,6 +152,7 @@ const sectionItems = computed<(SectionHubItem & { group: string })[]>(() => {
       },
       dataTest: section.dataTest,
       group: section.group,
+      visible,
       locked,
       lockedMessage,
       lockedLabel: locked ? lockedMessage : undefined,

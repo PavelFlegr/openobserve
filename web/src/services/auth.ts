@@ -20,6 +20,11 @@ const auth = {
     return http().post(`/auth/login`, payload);
   },
 
+  get_oidc_config: async (): Promise<{ enabled: boolean; auto_redirect?: boolean }> => {
+    const res = await http().get("/auth/oidc/config");
+    return res.data;
+  },
+
   get_dex_login: async () => {
     const res = await http().get("/config/dex_login");
     return res.data;

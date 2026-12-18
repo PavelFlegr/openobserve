@@ -1108,6 +1108,64 @@ pub struct Config {
     pub db_monitoring: DatabaseMonitoring,
     pub self_profiles: SelfProfiles,
     pub public_ai_chat: PublicAiChat,
+    pub oidc: Oidc,
+}
+
+#[derive(Debug, Clone, Serialize, EnvConfig, Default)]
+pub struct Oidc {
+    #[env_config(name = "ZO_OIDC_ENABLED", default = false)]
+    pub enabled: bool,
+    #[env_config(name = "ZO_OIDC_ISSUER", default = "")]
+    pub issuer: String,
+    #[env_config(name = "ZO_OIDC_CLIENT_ID", default = "")]
+    pub client_id: String,
+    #[env_config(name = "ZO_OIDC_CLIENT_SECRET", default = "")]
+    pub client_secret: String,
+    #[env_config(name = "ZO_OIDC_REDIRECT_URI", default = "")]
+    pub redirect_uri: String,
+    #[env_config(name = "ZO_OIDC_SCOPES", default = "openid email profile")]
+    pub scopes: String,
+    #[env_config(name = "ZO_OIDC_ALLOWED_EMAILS", default = "")]
+    pub allowed_emails: String,
+    #[env_config(name = "ZO_OIDC_AUTO_REDIRECT", default = false)]
+    pub auto_redirect: bool,
+}
+
+impl Oidc {
+    pub fn is_configured(&self) -> bool {
+        self.enabled
+            && !self.issuer.trim().is_empty()
+            && !self.client_id.trim().is_empty()
+            && !self.redirect_uri.trim().is_empty()
+    }
+
+    pub fn effective_scopes(&self) -> &str {
+        let trimmed = self.scopes.trim();
+        if trimmed.is_empty() {
+            "openid email profile"
+        } else {
+            trimmed
+        }
+    }
+
+    pub fn is_email_allowed(&self, email: &str) -> bool {
+        let candidate = email.trim();
+        if candidate.is_empty() {
+            return false;
+        }
+        let mut has_entries = false;
+        for entry in self.allowed_emails.split(',') {
+            let allowed = entry.trim();
+            if allowed.is_empty() {
+                continue;
+            }
+            has_entries = true;
+            if allowed.eq_ignore_ascii_case(candidate) {
+                return true;
+            }
+        }
+        !has_entries
+    }
 }
 
 /// Unauthenticated read-only links to shared AI chats.
@@ -7076,5 +7134,32 @@ mod tests {
         cfg.common.node_role = "ingester,querier".to_string();
         check_public_dashboards_config(&mut cfg);
         assert!(!cfg.public_dashboards.enabled);
+    }
+
+    #[test]
+    fn oidc_config_defaults_and_email_allowlist() {
+        let cfg = Config::init().expect("config init");
+        assert!(!cfg.oidc.enabled);
+        assert!(!cfg.oidc.auto_redirect);
+        assert_eq!(cfg.oidc.effective_scopes(), "openid email profile");
+        assert!(!cfg.oidc.is_configured());
+        assert!(!cfg.oidc.is_email_allowed(""));
+        assert!(cfg.oidc.is_email_allowed("anyone@example.com"));
+
+        let restricted = Oidc {
+            enabled: true,
+            issuer: "https://bastion.flegr.me".to_string(),
+            client_id: "openobserve".to_string(),
+            client_secret: "secret".to_string(),
+            redirect_uri: "https://obs.flegr.me/auth/oidc/callback".to_string(),
+            scopes: String::new(),
+            allowed_emails: " pavel@flegr.me , ops@flegr.me ".to_string(),
+            auto_redirect: false,
+        };
+        assert!(restricted.is_configured());
+        assert_eq!(restricted.effective_scopes(), "openid email profile");
+        assert!(restricted.is_email_allowed("Pavel@Flegr.me"));
+        assert!(restricted.is_email_allowed("ops@flegr.me"));
+        assert!(!restricted.is_email_allowed("intruder@example.com"));
     }
 }
