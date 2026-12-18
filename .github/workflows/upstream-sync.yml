@@ -1,0 +1,169 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UPSTREAM_URL: https://github.com/openobserve/openobserve.git
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync latest stable upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git remote add upstream "${UPSTREAM_URL}"
+          git fetch upstream --tags --force
+
+          TAG="$(
+            git ls-remote --tags --refs upstream \
+              | awk '{print $2}' \
+              | grep -E '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sed 's|^refs/tags/||' \
+              | sort -V \
+              | tail -n 1
+          )"
+
+          if [[ -z "${TAG}" ]]; then
+            echo "::error::No stable semver release tags found in ${UPSTREAM_URL}"
+            exit 1
+          fi
+
+          echo "Latest stable upstream tag: ${TAG}"
+
+          if git merge-base --is-ancestor "refs/tags/${TAG}" HEAD; then
+            echo "Already up to date (${TAG} is already an ancestor of main)."
+            exit 0
+          fi
+
+          CURRENT_BASE_TAG="$(
+            git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' HEAD
+          )"
+          echo "Current fork base tag: ${CURRENT_BASE_TAG}"
+
+          SYNC_BRANCH="sync/${TAG}"
+          git checkout -B "${SYNC_BRANCH}"
+
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          if git rebase --onto "refs/tags/${TAG}" "${CURRENT_BASE_TAG}" "${SYNC_BRANCH}"; then
+            echo "Rebase onto ${TAG} succeeded cleanly."
+            git push --force origin "${SYNC_BRANCH}"
+
+            COMMITS_MD="$(git log --oneline "refs/tags/${TAG}..${SYNC_BRANCH}" | sed 's/^/- /')"
+            PR_TITLE="Sync upstream OpenObserve ${TAG}"
+            PR_BODY="$(cat <<EOF
+          Automated rebase of fork commits onto upstream OpenObserve **${TAG}** (previous base: \`${CURRENT_BASE_TAG}\`).
+
+          ### Rebased Fork Commits
+          ${COMMITS_MD}
+
+          ### Links
+          - Upstream release: https://github.com/openobserve/openobserve/releases/tag/${TAG}
+          - Workflow run: ${RUN_URL}
+          EOF
+          )"
+
+            EXISTING_PR="$(
+              gh pr list \
+                --state open \
+                --base main \
+                --head "${SYNC_BRANCH}" \
+                --json number \
+                --jq '.[0].number // empty'
+            )"
+
+            if [[ -n "${EXISTING_PR}" ]]; then
+              echo "Updating existing PR #${EXISTING_PR} for ${SYNC_BRANCH}."
+              gh pr edit "${EXISTING_PR}" --title "${PR_TITLE}" --body "${PR_BODY}"
+            else
+              echo "Creating PR for ${SYNC_BRANCH} -> main."
+              gh pr create \
+                --base main \
+                --head "${SYNC_BRANCH}" \
+                --title "${PR_TITLE}" \
+                --body "${PR_BODY}"
+            fi
+          else
+            echo "Rebase onto ${TAG} encountered conflicts."
+
+            CONFLICTED_FILES="$(git diff --name-only --diff-filter=U || true)"
+            if [[ -z "${CONFLICTED_FILES}" ]]; then
+              CONFLICTED_FILES="$(git status --short || true)"
+            fi
+            CONFLICTED_COMMIT="$(git show --no-patch --format='%h %s' REBASE_HEAD 2>/dev/null || echo 'unknown')"
+
+            git rebase --abort || true
+            git checkout main
+
+            FILES_MD="$(printf '%s\n' "${CONFLICTED_FILES}" | sed '/^$/d; s/^/- `/' | sed 's/$/`/')"
+            if [[ -z "${FILES_MD}" ]]; then
+              FILES_MD="- (unable to determine conflicting files; check workflow logs)"
+            fi
+
+            ISSUE_TITLE="Upstream sync conflict: OpenObserve ${TAG}"
+            ISSUE_BODY="$(cat <<EOF
+          Automated rebase of \`main\` from \`${CURRENT_BASE_TAG}\` onto upstream OpenObserve **${TAG}** failed with merge conflicts.
+
+          ### Stopped At Commit
+          \`${CONFLICTED_COMMIT}\`
+
+          ### Conflicting Files
+          ${FILES_MD}
+
+          ### Manual Recovery
+          \`\`\`bash
+          git fetch origin
+          git fetch https://github.com/openobserve/openobserve.git "refs/tags/${TAG}:refs/tags/${TAG}"
+          git checkout -B sync/${TAG} origin/main
+          git rebase --onto "refs/tags/${TAG}" "${CURRENT_BASE_TAG}" "sync/${TAG}"
+          \`\`\`
+
+          - Upstream release: https://github.com/openobserve/openobserve/releases/tag/${TAG}
+          - Workflow run: ${RUN_URL}
+          EOF
+          )"
+
+            EXISTING_ISSUE="$(
+              gh issue list \
+                --state open \
+                --search "\"${ISSUE_TITLE}\" in:title" \
+                --json number,title \
+                | jq -r --arg title "${ISSUE_TITLE}" '.[] | select(.title == $title) | .number' \
+                | head -n 1
+            )"
+
+            if [[ -n "${EXISTING_ISSUE}" ]]; then
+              echo "Conflict issue #${EXISTING_ISSUE} is already open; skipping duplicate."
+            else
+              echo "Opening conflict issue: ${ISSUE_TITLE}"
+              gh issue create --title "${ISSUE_TITLE}" --body "${ISSUE_BODY}"
+            fi
+          fi
